@@ -49,6 +49,7 @@
     <cleanPluginVersion>3.0.0</cleanPluginVersion>
     <compilerPluginVersion>3.7.0</compilerPluginVersion>
     <deployPluginVersion>2.8.2</deployPluginVersion>
+    <dockerMavenPluginVersion>0.45.1</dockerMavenPluginVersion>
     <enforcerPluginVersion>1.4.1</enforcerPluginVersion>
     <failsafePluginVersion>3.2.5</failsafePluginVersion>
     <gpgPluginVersion>1.6</gpgPluginVersion>
@@ -104,6 +105,22 @@
     <postgresqlDriverVersion>42.7.3</postgresqlDriverVersion>
     <postgisDriverVersion>2023.1.0</postgisDriverVersion>
     <sqlServer41DriverVersion>7.2.1.jre8</sqlServer41DriverVersion>
+
+    <!-- docker images -->
+    <docker.image.name.oracle-18>gvenzl/oracle-xe:18.4.0-faststart</docker.image.name.oracle-18>
+    <docker.image.name.oracle-21>gvenzl/oracle-xe:21.3.0-faststart</docker.image.name.oracle-21>
+    <docker.image.name.oracle-23>gvenzl/oracle-free:23.6-faststart</docker.image.name.oracle-23>
+    <docker.image.name.postgresql-16>postgres:16.3</docker.image.name.postgresql-16>
+
+    <docker.image.ready.message.oracle>DATABASE IS READY TO USE!</docker.image.ready.message.oracle>
+    <docker.image.ready.message.postgresql>(?s)database system is shut down.*database system is ready to accept connections</docker.image.ready.message.postgresql>
+
+    <!-- docker image configs -->
+    <database.port.oracle>1521</database.port.oracle>
+    <database.port.postgresql>5432</database.port.postgresql>
+
+    <!-- docker plugin config -->
+    <docker.plugin.start.wait.time.ms>60000</docker.plugin.start.wait.time.ms>
 
     <!-- Other versions -->
     <wagonSshVersion>3.5.3</wagonSshVersion>
@@ -562,6 +579,34 @@
           <version>${deployPluginVersion}</version>
         </plugin>
         <plugin>
+          <groupId>io.fabric8</groupId>
+          <artifactId>docker-maven-plugin</artifactId>
+          <version>${dockerMavenPluginVersion}</version>
+          <configuration>
+            <skip>${dockerMavenPluginSkip}</skip>
+            <startParallel>true</startParallel>
+            <removeVolumes>true</removeVolumes>
+            <showLogs>true</showLogs>
+          </configuration>
+          <executions>
+            <execution>
+              <id>start-database</id>
+              <phase>pre-integration-test</phase>
+              <goals>
+                <goal>stop</goal>
+                <goal>start</goal>
+              </goals>
+            </execution>
+            <execution>
+              <id>stop-database</id>
+              <phase>post-integration-test</phase>
+              <goals>
+                <goal>stop</goal>
+              </goals>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-enforcer-plugin</artifactId>
           <version>${enforcerPluginVersion}</version>
@@ -720,6 +765,7 @@ enable this to generate coverage report HTML files during build (same as site)
           <artifactId>modernizer-maven-plugin</artifactId>
           <version>${modernizer-maven-plugin}</version>
           <configuration>
+            <skip>${modernizerPluginSkip}</skip>
             <javaVersion>${compileSource}</javaVersion>
             <failOnViolations>true</failOnViolations>
           </configuration>
@@ -797,6 +843,7 @@ enable this to generate coverage report HTML files during build (same as site)
           <artifactId>maven-surefire-plugin</artifactId>
           <version>${surefirePluginVersion}</version>
           <configuration>
+            <skipTests>${surefirePluginSkip}</skipTests>
             <argLine>-Duser.timezone=${test.timezone}</argLine>
             <redirectTestOutputToFile>true</redirectTestOutputToFile>
             <excludes>
@@ -1401,30 +1448,11 @@ enable this to generate coverage report HTML files during build (same as site)
 
   <profiles>
     <profile>
-      <!-- include this profile when running ITs to skip unit tests and more -->
-      <id>it-config</id>
-      <build>
-        <plugins>
-          <plugin>
-            <groupId>org.gaul</groupId>
-            <artifactId>modernizer-maven-plugin</artifactId>
-            <version>${modernizer-maven-plugin}</version>
-            <configuration>
-              <skip>true</skip>
-            </configuration>
-          </plugin>
-          <plugin>
-            <groupId>org.apache.maven.plugins</groupId>
-            <artifactId>maven-surefire-plugin</artifactId>
-            <configuration>
-              <skipTests>true</skipTests>
-            </configuration>
-          </plugin>
-        </plugins>
-      </build>
-    </profile>
-    <profile>
       <id>derby</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1454,6 +1482,11 @@ enable this to generate coverage report HTML files during build (same as site)
       <activation>
         <activeByDefault>true</activeByDefault>
       </activation>
+      <!-- this profile used for default build which is unit tests, so false to have them run -->
+      <properties>
+        <surefirePluginSkip>false</surefirePluginSkip>
+        <modernizerPluginSkip>false</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1476,6 +1509,10 @@ enable this to generate coverage report HTML files during build (same as site)
     </profile>
     <profile>
       <id>h2</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1501,7 +1538,6 @@ enable this to generate coverage report HTML files during build (same as site)
       </dependencies>
     </profile>
     <profile>
-      <!-- FIXME needs driver and other properties set -->
       <id>oracle-default</id>
       <activation>
         <activeByDefault>true</activeByDefault>
@@ -1514,8 +1550,11 @@ enable this to generate coverage report HTML files during build (same as site)
       </dependencies>
     </profile>
     <profile>
-      <!-- "original" OracleDataTypeFactory (NOT 10g) with Oracle 11 JDBC driver for Java 6-8 -->
-      <id>oracle-ojdbc6</id>
+      <id>oracle-18</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1523,62 +1562,35 @@ enable this to generate coverage report HTML files during build (same as site)
             <artifactId>properties-maven-plugin</artifactId>
             <configuration>
               <urls>
-                <url>file:///${basedir}/src/test/resources/oracle6-dbunit.properties</url>
+                <url>file:///${basedir}/src/test/resources/oracle-xe-dbunit.properties</url>
               </urls>
             </configuration>
           </plugin>
-        </plugins>
-      </build>
-      <dependencies>
-        <dependency>
-          <groupId>com.oracle.database.jdbc</groupId>
-          <artifactId>ojdbc6</artifactId>
-        </dependency>
-        <dependency>
-          <groupId>com.oracle.database.xml</groupId>
-          <artifactId>xdb</artifactId>
-        </dependency>
-      </dependencies>
-    </profile>
-    <profile>
-      <!-- "original" OracleDataTypeFactory (NOT 10g) with Oracle 11 JDBC driver for Java 8 -->
-      <id>oracle-ojdbc8</id>
-      <build>
-        <plugins>
           <plugin>
-            <groupId>org.codehaus.mojo</groupId>
-            <artifactId>properties-maven-plugin</artifactId>
+            <groupId>io.fabric8</groupId>
+            <artifactId>docker-maven-plugin</artifactId>
+            <version>${dockerMavenPluginVersion}</version>
             <configuration>
-              <urls>
-                <url>file:///${basedir}/src/test/resources/oracle-dbunit.properties</url>
-              </urls>
-            </configuration>
-          </plugin>
-        </plugins>
-      </build>
-      <dependencies>
-        <dependency>
-          <groupId>com.oracle.database.jdbc</groupId>
-          <artifactId>ojdbc8</artifactId>
-        </dependency>
-        <dependency>
-          <groupId>com.oracle.database.xml</groupId>
-          <artifactId>xdb</artifactId>
-        </dependency>
-      </dependencies>
-    </profile>
-    <profile>
-      <!-- "newer" Oracle10DataTypeFactory with current Oracle 11 JDBC driver for Java 8 -->
-      <id>oracle10-ojdbc8</id>
-      <build>
-        <plugins>
-          <plugin>
-            <groupId>org.codehaus.mojo</groupId>
-            <artifactId>properties-maven-plugin</artifactId>
-            <configuration>
-              <urls>
-                <url>file:///${basedir}/src/test/resources/oracle10-dbunit.properties</url>
-              </urls>
+              <images>
+                <image>
+                  <name>${docker.image.name.oracle-18}</name>
+                  <run>
+                    <ports>
+                      <port>${database.port.oracle}:1521</port>
+                    </ports>
+                    <env>
+                      <TZ>America/Chicago</TZ>
+                      <ORACLE_PASSWORD>${dbunit.profile.password}</ORACLE_PASSWORD>
+                      <APP_USER>${dbunit.profile.user}</APP_USER>
+                      <APP_USER_PASSWORD>${dbunit.profile.password}</APP_USER_PASSWORD>
+                    </env>
+                    <wait>
+                      <log>${docker.image.ready.message.oracle}</log>
+                      <time>${docker.plugin.start.wait.time.ms}</time>
+                    </wait>
+                  </run>
+                </image>
+              </images>
             </configuration>
           </plugin>
         </plugins>
@@ -1595,8 +1607,11 @@ enable this to generate coverage report HTML files during build (same as site)
       </dependencies>
     </profile>
     <profile>
-      <!-- "newer" Oracle10DataTypeFactory with older Oracle 11 JDBC driver for Java 8 -->
-      <id>oracle10-ojdbc8v12</id>
+      <id>oracle-21</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1604,8 +1619,35 @@ enable this to generate coverage report HTML files during build (same as site)
             <artifactId>properties-maven-plugin</artifactId>
             <configuration>
               <urls>
-                <url>file:///${basedir}/src/test/resources/oracle10-dbunit.properties</url>
+                <url>file:///${basedir}/src/test/resources/oracle-xe-dbunit.properties</url>
               </urls>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>io.fabric8</groupId>
+            <artifactId>docker-maven-plugin</artifactId>
+            <version>${dockerMavenPluginVersion}</version>
+            <configuration>
+              <images>
+                <image>
+                  <name>${docker.image.name.oracle-21}</name>
+                  <run>
+                    <ports>
+                      <port>${database.port.oracle}:1521</port>
+                    </ports>
+                    <env>
+                      <TZ>America/Chicago</TZ>
+                      <ORACLE_PASSWORD>${dbunit.profile.password}</ORACLE_PASSWORD>
+                      <APP_USER>${dbunit.profile.user}</APP_USER>
+                      <APP_USER_PASSWORD>${dbunit.profile.password}</APP_USER_PASSWORD>
+                    </env>
+                    <wait>
+                      <log>${docker.image.ready.message.oracle}</log>
+                      <time>${docker.plugin.start.wait.time.ms}</time>
+                    </wait>
+                  </run>
+                </image>
+              </images>
             </configuration>
           </plugin>
         </plugins>
@@ -1614,8 +1656,6 @@ enable this to generate coverage report HTML files during build (same as site)
         <dependency>
           <groupId>com.oracle.database.jdbc</groupId>
           <artifactId>ojdbc8</artifactId>
-          <version>${oracleJ8v12DriverVersion}</version>
-          <optional>true</optional>
         </dependency>
         <dependency>
           <groupId>com.oracle.database.xml</groupId>
@@ -1624,8 +1664,11 @@ enable this to generate coverage report HTML files during build (same as site)
       </dependencies>
     </profile>
     <profile>
-      <!-- "newer" Oracle10DataTypeFactory with current Oracle 11 JDBC driver for Java 10 -->
-      <id>oracle10-ojdbc10</id>
+      <id>oracle-23</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1633,8 +1676,35 @@ enable this to generate coverage report HTML files during build (same as site)
             <artifactId>properties-maven-plugin</artifactId>
             <configuration>
               <urls>
-                <url>file:///${basedir}/src/test/resources/oracle10-dbunit.properties</url>
+                <url>file:///${basedir}/src/test/resources/oracle-free-dbunit.properties</url>
               </urls>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>io.fabric8</groupId>
+            <artifactId>docker-maven-plugin</artifactId>
+            <version>${dockerMavenPluginVersion}</version>
+            <configuration>
+              <images>
+                <image>
+                  <name>${docker.image.name.oracle-23}</name>
+                  <run>
+                    <ports>
+                      <port>${database.port.oracle}:1521</port>
+                    </ports>
+                    <env>
+                      <TZ>America/Chicago</TZ>
+                      <ORACLE_PASSWORD>${dbunit.profile.password}</ORACLE_PASSWORD>
+                      <APP_USER>${dbunit.profile.user}</APP_USER>
+                      <APP_USER_PASSWORD>${dbunit.profile.password}</APP_USER_PASSWORD>
+                    </env>
+                    <wait>
+                      <log>${docker.image.ready.message.oracle}</log>
+                      <time>${docker.plugin.start.wait.time.ms}</time>
+                    </wait>
+                  </run>
+                </image>
+              </images>
             </configuration>
           </plugin>
         </plugins>
@@ -1642,7 +1712,7 @@ enable this to generate coverage report HTML files during build (same as site)
       <dependencies>
         <dependency>
           <groupId>com.oracle.database.jdbc</groupId>
-          <artifactId>ojdbc10</artifactId>
+          <artifactId>ojdbc8</artifactId>
         </dependency>
         <dependency>
           <groupId>com.oracle.database.xml</groupId>
@@ -1651,7 +1721,11 @@ enable this to generate coverage report HTML files during build (same as site)
       </dependencies>
     </profile>
     <profile>
-      <id>postgresql</id>
+      <id>postgresql-16</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1661,6 +1735,34 @@ enable this to generate coverage report HTML files during build (same as site)
               <urls>
                 <url>file:///${basedir}/src/test/resources/postgresql-dbunit.properties</url>
               </urls>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>io.fabric8</groupId>
+            <artifactId>docker-maven-plugin</artifactId>
+            <version>${dockerMavenPluginVersion}</version>
+            <configuration>
+              <images>
+                <image>
+                  <name>${docker.image.name.postgresql-16}</name>
+                  <run>
+                    <ports>
+                      <port>${database.port.postgresql}:5432</port>
+                    </ports>
+                    <env>
+                      <POSTGRES_USER>${dbunit.profile.user}</POSTGRES_USER>
+                      <POSTGRES_PASSWORD>${dbunit.profile.password}</POSTGRES_PASSWORD>
+                    </env>
+                    <tmpfs>
+                      <mount>/var/lib/postgresql/data:rw</mount>
+                    </tmpfs>
+                    <wait>
+                      <log>${docker.image.ready.message.postgresql}</log>
+                      <time>${docker.plugin.start.wait.time.ms}</time>
+                    </wait>
+                  </run>
+                </image>
+              </images>
             </configuration>
           </plugin>
         </plugins>
@@ -1678,6 +1780,10 @@ enable this to generate coverage report HTML files during build (same as site)
     </profile>
     <profile>
       <id>mysql</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1704,6 +1810,10 @@ enable this to generate coverage report HTML files during build (same as site)
     </profile>
     <profile>
       <id>mssql41</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1730,6 +1840,10 @@ enable this to generate coverage report HTML files during build (same as site)
     </profile>
     <profile>
       <id>mssql2019</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
@@ -1756,6 +1870,10 @@ enable this to generate coverage report HTML files during build (same as site)
     </profile>
     <profile>
       <id>db2</id>
+      <properties>
+        <surefirePluginSkip>true</surefirePluginSkip>
+        <modernizerPluginSkip>true</modernizerPluginSkip>
+      </properties>
       <build>
         <plugins>
           <plugin>
